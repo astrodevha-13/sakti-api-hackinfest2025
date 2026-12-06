@@ -192,8 +192,8 @@ exports.getAllMarketingKits = async (req, res) => {
 
     if (search) {
       where[Op.or] = [
-        { name: { [Op.like]: `%${search}%` } },
-        { '$services.name$': { [Op.like]: `%${search}%` } },
+        { name: { [Op.iLike]: `%${search}%` } },
+        { '$services.name$': { [Op.iLike]: `%${search}%` } },
       ];
     }
     if (file_type) where.file_type = file_type;

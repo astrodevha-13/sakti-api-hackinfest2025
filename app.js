@@ -52,7 +52,10 @@ sequelize.authenticate()
 
 // trust proxy: diperlukan agar express-rate-limit membaca IP asli
 // saat API berjalan di balik reverse proxy (Nginx, load balancer, dll)
-app.set('trust proxy', process.env.NODE_ENV === 'production');
+// Nilai 1 = percaya tepat satu hop proxy (load balancer Render/Railway).
+// Nilai true akan mempercayai seluruh header X-Forwarded-For sehingga IP
+// bisa dipalsukan client untuk mengakali rate limiter.
+app.set('trust proxy', process.env.NODE_ENV === 'production' ? 1 : false);
 
 // ============================================================================
 // Konfigurasi CORS (Cross-Origin Resource Sharing)
@@ -62,11 +65,16 @@ app.set('trust proxy', process.env.NODE_ENV === 'production');
  * Opsi konfigurasi CORS.
  * Hanya mengizinkan origin yang dikenal untuk mencegah cross-site request.
  */
+const DEFAULT_CORS_ORIGINS = 'http://localhost:5173,https://sakti-drab.vercel.app';
+
+/** Daftar origin frontend yang diizinkan, dari env CORS_ORIGINS (pisahkan dengan koma). */
+const allowedOrigins = (process.env.CORS_ORIGINS || DEFAULT_CORS_ORIGINS)
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
 const corsOptions = {
-  origin: [
-    'http://localhost:5173',          // Development (Vite default)
-    'https://sakti-drab.vercel.app',  // Production frontend
-  ],
+  origin: allowedOrigins,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
   credentials: true,               // Mengizinkan cookies & Authorization header
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],

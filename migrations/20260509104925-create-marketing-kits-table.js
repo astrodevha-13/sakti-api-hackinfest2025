@@ -4,9 +4,8 @@ module.exports = {
   async up(queryInterface, Sequelize) {
     await queryInterface.createTable('marketing_kits', {
       id: {
-        type: Sequelize.CHAR(36),
+        type: Sequelize.UUID,
         primaryKey: true,
-        collate: 'utf8mb4_bin'
       },
       name: {
         type: Sequelize.STRING(100),
@@ -21,14 +20,13 @@ module.exports = {
         allowNull: false
       },
       uploaded_by: {
-        type: Sequelize.CHAR(36),
+        type: Sequelize.UUID,
         allowNull: false,
         references: {
           model: 'users',
           key: 'id'
         },
         onUpdate: 'CASCADE',
-        collate: 'utf8mb4_bin'
       },
       cloudinary_public_id: {
         type: Sequelize.STRING(255),
@@ -36,11 +34,11 @@ module.exports = {
       },
       created_at: {
         type: Sequelize.DATE,
-        defaultValue: Sequelize.literal('CURRENT_TIMESTAMP')
+        defaultValue: Sequelize.fn('NOW')
       },
       updated_at: {
         type: Sequelize.DATE,
-        defaultValue: Sequelize.literal('CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP')
+        defaultValue: Sequelize.fn('NOW')
       }
     });
 

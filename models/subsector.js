@@ -50,7 +50,6 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.UUID,
         primaryKey: true,
         defaultValue: DataTypes.UUIDV4,
-        collate: 'utf8mb4_bin',
       },
       name: {
         type: DataTypes.STRING(100),

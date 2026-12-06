@@ -31,6 +31,7 @@ const {
 const { Op } = require('sequelize');
 const argon2 = require('argon2');
 const crypto = require('crypto');
+const { normalizeEmail } = require('../utils/validators');
 
 // ============================================================
 // Constants
@@ -228,8 +229,8 @@ exports.getAllUsers = async (req, res) => {
     const where = {};
     if (search) {
       where[Op.or] = [
-        { full_name: { [Op.like]: `%${search}%` } },
-        { email: { [Op.like]: `%${search}%` } },
+        { full_name: { [Op.iLike]: `%${search}%` } },
+        { email: { [Op.iLike]: `%${search}%` } },
       ];
     }
     if (role) where.role = role;
@@ -460,13 +461,21 @@ exports.getPasswordResetRequests = async (req, res) => {
   try {
     const { limit, page, offset } = parsePagination(req.query);
 
-    const earliestIds = await PasswordResetRequest.findAll({
+    // Permintaan terawal per user ditentukan dari created_at (bukan MIN(id),
+    // karena UUID v4 acak dan PostgreSQL tidak punya agregat MIN untuk uuid).
+    const earliestPerUser = await PasswordResetRequest.findAll({
       where: { is_processed: false },
-      attributes: [[sequelize.fn('MIN', sequelize.col('id')), 'min_id']],
-      group: ['user_id'],
+      attributes: ['id', 'user_id'],
+      order: [['created_at', 'ASC']],
       raw: true,
     });
-    const ids = earliestIds.map((r) => r.min_id);
+    const ids = [];
+    const seenUserIds = new Set();
+    for (const row of earliestPerUser) {
+      if (seenUserIds.has(row.user_id)) continue;
+      seenUserIds.add(row.user_id);
+      ids.push(row.id);
+    }
 
     if (ids.length === 0) {
       return res.json({
@@ -887,9 +896,9 @@ exports.getDownloadLogs = async (req, res) => {
 
     if (search) {
       where[Op.or] = [
-        { '$marketing_kit.name$': { [Op.like]: `%${search}%` } },
-        { '$user.full_name$': { [Op.like]: `%${search}%` } },
-        { purpose: { [Op.like]: `%${search}%` } },
+        { '$marketing_kit.name$': { [Op.iLike]: `%${search}%` } },
+        { '$user.full_name$': { [Op.iLike]: `%${search}%` } },
+        { purpose: { [Op.iLike]: `%${search}%` } },
       ];
     }
 
@@ -942,6 +951,7 @@ exports.getDownloadLogs = async (req, res) => {
 exports.createUser = async (req, res) => {
   try {
     let { full_name, email, role, unit_kerja_id } = req.body;
+    email = email === undefined ? undefined : normalizeEmail(email);
 
     if (!full_name || !full_name.trim()) {
       return res.status(400).json({ success: false, pesan: 'Nama lengkap wajib diisi' });
@@ -1019,6 +1029,7 @@ exports.updateUser = async (req, res) => {
   try {
     const { id } = req.params;
     let { email, full_name, unit_kerja_id, role, is_active, is_verified } = req.body;
+    email = email === undefined ? undefined : normalizeEmail(email);
 
     const user = await User.findByPk(id);
     if (!user) {
@@ -1133,8 +1144,8 @@ exports.deleteUser = async (req, res) => {
   } catch (error) {
     console.error('[deleteUser] Error:', error);
     if (error.name === 'SequelizeForeignKeyConstraintError') {
-      const match = error.parent?.sqlMessage?.match(/FOREIGN KEY \(`(\w+)`\) REFERENCES `(\w+)`/);
-      const foreignTable = match ? match[2] : 'data terkait';
+      // PostgreSQL menyertakan nama tabel yang masih mereferensikan user di error.table
+      const foreignTable = error.table || error.parent?.table || 'data terkait';
       return res.status(409).json({
         success: false,
         pesan: `Pengguna tidak dapat dihapus karena masih memiliki data di tabel ${foreignTable}. Hapus atau alihkan data tersebut terlebih dahulu.`,

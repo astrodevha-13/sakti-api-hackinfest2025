@@ -75,7 +75,7 @@ exports.getAllSectors = async (req, res) => {
     if (req.query.search) {
       const searchTerm = trimString(req.query.search);
       if (searchTerm) {
-        where.name = { [Op.like]: `%${searchTerm}%` };
+        where.name = { [Op.iLike]: `%${searchTerm}%` };
       }
     }
 

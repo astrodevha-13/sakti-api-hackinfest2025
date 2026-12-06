@@ -4,9 +4,8 @@ module.exports = {
   async up(queryInterface, Sequelize) {
     await queryInterface.createTable('services', {
       id: {
-        type: Sequelize.CHAR(36),
+        type: Sequelize.UUID,
         primaryKey: true,
-        collate: 'utf8mb4_bin'
       },
       name: {
         type: Sequelize.STRING(500),
@@ -47,44 +46,40 @@ module.exports = {
         allowNull: true
       },
       portfolio_id: {
-        type: Sequelize.CHAR(36),
+        type: Sequelize.UUID,
         allowNull: false,
         references: {
           model: 'portfolios',
           key: 'id'
         },
         onUpdate: 'CASCADE',
-        collate: 'utf8mb4_bin'
       },
       sub_portfolio_id: {
-        type: Sequelize.CHAR(36),
+        type: Sequelize.UUID,
         allowNull: false,
         references: {
           model: 'sub_portfolios',
           key: 'id'
         },
         onUpdate: 'CASCADE',
-        collate: 'utf8mb4_bin'
       },
       sbu_owner_id: {
-        type: Sequelize.CHAR(36),
+        type: Sequelize.UUID,
         allowNull: false,
         references: {
           model: 'units',
           key: 'id'
         },
         onUpdate: 'CASCADE',
-        collate: 'utf8mb4_bin'
       },
       created_by: {
-        type: Sequelize.CHAR(36),
+        type: Sequelize.UUID,
         allowNull: false,
         references: {
           model: 'users',
           key: 'id'
         },
         onUpdate: 'CASCADE',
-        collate: 'utf8mb4_bin'
       },
       sub_portfolio_code: {
         type: Sequelize.STRING(20),
@@ -92,11 +87,11 @@ module.exports = {
       },
       created_at: {
         type: Sequelize.DATE,
-        defaultValue: Sequelize.literal('CURRENT_TIMESTAMP')
+        defaultValue: Sequelize.fn('NOW')
       },
       updated_at: {
         type: Sequelize.DATE,
-        defaultValue: Sequelize.literal('CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP')
+        defaultValue: Sequelize.fn('NOW')
       }
     });
 

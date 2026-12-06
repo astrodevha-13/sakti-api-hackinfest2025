@@ -62,7 +62,6 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.UUID,
         primaryKey: true,
         allowNull: false,
-        collate: 'utf8mb4_bin',
         defaultValue: DataTypes.UUIDV4,
       },
       /**

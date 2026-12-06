@@ -66,7 +66,6 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.UUID,
         defaultValue: DataTypes.UUIDV4,
         primaryKey: true,
-        collate: 'utf8mb4_bin',
       },
       /**
        * user_id - Foreign key ke users.id (pemohon reset password).

@@ -38,6 +38,10 @@ const ctrl = require('../controllers/marketingKitController');
 const auth = require('../middlewares/authMiddleware');
 const upload = require('../middlewares/uploadCloudinary');
 const { handleMulterError } = require('../middlewares/uploadCloudinary');
+const { registerUuidParams } = require('../middlewares/validateUuidParam');
+
+// Semua parameter ID di route ini wajib UUID (lihat middlewares/validateUuidParam.js)
+registerUuidParams(router, ['id']);
 
 // =============================================================================
 // Shorthand Middleware

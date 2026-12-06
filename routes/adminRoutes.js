@@ -43,6 +43,10 @@ const express = require('express');
 const router = express.Router();
 const ctrl = require('../controllers/adminController');
 const { authenticate, authorize } = require('../middlewares/authMiddleware');
+const { registerUuidParams } = require('../middlewares/validateUuidParam');
+
+// Semua parameter ID di route ini wajib UUID (lihat middlewares/validateUuidParam.js)
+registerUuidParams(router, ['id', 'request_id']);
 
 // =============================================================================
 // Middleware untuk semua route di file ini (admin only)

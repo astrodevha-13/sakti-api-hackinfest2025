@@ -52,6 +52,7 @@ const {
   PasswordResetRequest,
   ChangeRequest,
 } = require('../models');
+const { normalizeEmail } = require('../utils/validators');
 
 // ============================================================
 // Helper Functions: Environment Variable Sanitasi & Keamanan
@@ -232,7 +233,7 @@ exports.register = async (req, res) => {
       return res.status(400).json({ success: false, pesan: 'Unit kerja tidak valid' });
     }
 
-    const existingUser = await User.findOne({ where: { email: email.trim() } });
+    const existingUser = await User.findOne({ where: { email: normalizeEmail(email) } });
     if (existingUser) {
       return res.status(409).json({ success: false, pesan: 'Email sudah terdaftar' });
     }
@@ -240,7 +241,7 @@ exports.register = async (req, res) => {
     const hashedPassword = await argon2.hash(password);
     const newUser = await User.create({
       full_name: full_name.trim(),
-      email: email.trim(),
+      email: normalizeEmail(email),
       password: hashedPassword,
       unit_kerja_id,
       role,
@@ -286,7 +287,7 @@ exports.login = async (req, res) => {
     }
 
     const user = await User.scope('withPassword').findOne({
-      where: { email: email.trim() },
+      where: { email: normalizeEmail(email) },
       include: [{ model: Unit, as: 'unit', attributes: ['id', 'name'] }],
     });
 
@@ -568,7 +569,7 @@ exports.forgotPassword = async (req, res) => {
       return res.status(400).json({ success: false, pesan: 'Email wajib diisi' });
     }
 
-    const user = await User.findOne({ where: { email: email.trim() } });
+    const user = await User.findOne({ where: { email: normalizeEmail(email) } });
     if (!user) {
       return res.json({
         success: true,
