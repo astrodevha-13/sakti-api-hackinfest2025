@@ -4,30 +4,28 @@ module.exports = {
   async up(queryInterface, Sequelize) {
     await queryInterface.createTable('service_revenues', {
       id: {
-        type: Sequelize.CHAR(36),
+        type: Sequelize.UUID,
         primaryKey: true,
-        defaultValue: Sequelize.literal('UUID()'),  // MySQL/MariaDB UUID() function
-        collate: 'utf8mb4_bin'
+        defaultValue: Sequelize.literal('gen_random_uuid()'),
       },
       service_id: {
-        type: Sequelize.CHAR(36),
+        type: Sequelize.UUID,
         allowNull: false,
         references: {
           model: 'services',
           key: 'id'
         },
         onUpdate: 'CASCADE',
-        collate: 'utf8mb4_bin'
+        onDelete: 'CASCADE',
       },
       unit_id: {
-        type: Sequelize.CHAR(36),
+        type: Sequelize.UUID,
         allowNull: false,
         references: {
           model: 'units',
           key: 'id'
         },
         onUpdate: 'CASCADE',
-        collate: 'utf8mb4_bin'
       },
       customer_name: {
         type: Sequelize.STRING(255),
@@ -39,11 +37,11 @@ module.exports = {
       },
       created_at: {
         type: Sequelize.DATE,
-        defaultValue: Sequelize.literal('CURRENT_TIMESTAMP')
+        defaultValue: Sequelize.fn('NOW')
       },
       updated_at: {
         type: Sequelize.DATE,
-        defaultValue: Sequelize.literal('CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP')
+        defaultValue: Sequelize.fn('NOW')
       }
     });
 

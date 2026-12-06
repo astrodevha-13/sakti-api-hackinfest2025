@@ -4,12 +4,11 @@ module.exports = {
   async up(queryInterface, Sequelize) {
     await queryInterface.createTable('password_reset_requests', {
       id: {
-        type: Sequelize.CHAR(36),
+        type: Sequelize.UUID,
         primaryKey: true,
-        collate: 'utf8mb4_bin'
       },
       user_id: {
-        type: Sequelize.CHAR(36),
+        type: Sequelize.UUID,
         allowNull: false,
         references: {
           model: 'users',
@@ -17,14 +16,13 @@ module.exports = {
         },
         onDelete: 'CASCADE',
         onUpdate: 'CASCADE',
-        collate: 'utf8mb4_bin'
       },
       is_processed: {
         type: Sequelize.BOOLEAN,
         defaultValue: false
       },
       processed_by: {
-        type: Sequelize.CHAR(36),
+        type: Sequelize.UUID,
         allowNull: true,
         references: {
           model: 'users',
@@ -32,7 +30,6 @@ module.exports = {
         },
         onDelete: 'SET NULL',
         onUpdate: 'CASCADE',
-        collate: 'utf8mb4_bin'
       },
       processed_at: {
         type: Sequelize.DATE,
@@ -41,7 +38,7 @@ module.exports = {
       created_at: {
         type: Sequelize.DATE,
         allowNull: false,
-        defaultValue: Sequelize.literal('CURRENT_TIMESTAMP')
+        defaultValue: Sequelize.fn('NOW')
       }
     });
 

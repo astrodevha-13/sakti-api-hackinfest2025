@@ -4,9 +4,8 @@ module.exports = {
   async up(queryInterface, Sequelize) {
     await queryInterface.createTable('users', {
       id: {
-        type: Sequelize.CHAR(36),
+        type: Sequelize.UUID,
         primaryKey: true,
-        collate: 'utf8mb4_bin'
       },
       full_name: {
         type: Sequelize.STRING(100),
@@ -27,14 +26,13 @@ module.exports = {
         defaultValue: 'viewer'
       },
       unit_kerja_id: {
-        type: Sequelize.CHAR(36),
+        type: Sequelize.UUID,
         allowNull: true,
         references: {
           model: 'units',
           key: 'id'
         },
         onUpdate: 'CASCADE',
-        collate: 'utf8mb4_bin'
       },
       is_active: {
         type: Sequelize.BOOLEAN,
@@ -63,12 +61,12 @@ module.exports = {
       created_at: {
         type: Sequelize.DATE,
         allowNull: false,
-        defaultValue: Sequelize.literal('CURRENT_TIMESTAMP')
+        defaultValue: Sequelize.fn('NOW')
       },
       updated_at: {
         type: Sequelize.DATE,
         allowNull: false,
-        defaultValue: Sequelize.literal('CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP')
+        defaultValue: Sequelize.fn('NOW')
       }
     });
 

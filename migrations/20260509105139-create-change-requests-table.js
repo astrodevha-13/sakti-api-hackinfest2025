@@ -4,21 +4,20 @@ module.exports = {
   async up(queryInterface, Sequelize) {
     await queryInterface.createTable('change_requests', {
       id: {
-        type: Sequelize.CHAR(36),
+        type: Sequelize.UUID,
         primaryKey: true,
       },
       user_id: {
-        type: Sequelize.CHAR(36),
+        type: Sequelize.UUID,
         allowNull: false,
         references: {
           model: 'users',
           key: 'id'
         },
         onUpdate: 'CASCADE',
-        collate: 'utf8mb4_bin'
       },
       current_unit_id: {
-        type: Sequelize.CHAR(36),
+        type: Sequelize.UUID,
         allowNull: true,
         references: {
           model: 'units',
@@ -26,10 +25,9 @@ module.exports = {
         },
         onDelete: 'SET NULL',
         onUpdate: 'CASCADE',
-        collate: 'utf8mb4_bin'
       },
       requested_unit_id: {
-        type: Sequelize.CHAR(36),
+        type: Sequelize.UUID,
         allowNull: true,
         references: {
           model: 'units',
@@ -37,7 +35,6 @@ module.exports = {
         },
         onDelete: 'SET NULL',
         onUpdate: 'CASCADE',
-        collate: 'utf8mb4_bin'
       },
       status: {
         type: Sequelize.ENUM('pending', 'approved', 'rejected'),
@@ -54,11 +51,11 @@ module.exports = {
       },
       created_at: {
         type: Sequelize.DATE,
-        defaultValue: Sequelize.literal('CURRENT_TIMESTAMP')
+        defaultValue: Sequelize.fn('NOW')
       },
       updated_at: {
         type: Sequelize.DATE,
-        defaultValue: Sequelize.literal('CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP')
+        defaultValue: Sequelize.fn('NOW')
       }
     });
 

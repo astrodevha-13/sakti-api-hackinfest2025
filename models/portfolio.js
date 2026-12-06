@@ -49,7 +49,6 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.UUID,
         defaultValue: DataTypes.UUIDV4,
         primaryKey: true,
-        collate: 'utf8mb4_bin',
       },
       /**
        * name - Nama portfolio (wajib, unik, maksimal 50 karakter).

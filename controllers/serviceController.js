@@ -167,8 +167,8 @@ exports.getAllServices = async (req, res) => {
     const where = {};
     if (search) {
       where[Op.or] = [
-        { name: { [Op.like]: `%${search}%` } },
-        { code: { [Op.like]: `%${search}%` } },
+        { name: { [Op.iLike]: `%${search}%` } },
+        { code: { [Op.iLike]: `%${search}%` } },
       ];
     }
 
@@ -244,10 +244,13 @@ exports.getAllServices = async (req, res) => {
       attributes: ['id'],
       group: ['Service.id'],
       order: (() => {
+        // Query ini memakai GROUP BY Service.id, sehingga PostgreSQL mewajibkan
+        // kolom relasi di ORDER BY dibungkus fungsi agregat.
+        const { fn, col } = Service.sequelize;
         if (sort === 'portfolio') {
-          return [[{ model: Portfolio, as: 'portfolio' }, 'name', safeOrder]];
+          return [[fn('MAX', col('portfolio.name')), safeOrder]];
         } else if (sort === 'sector') {
-          return [[{ model: Sector, as: 'sectors' }, 'code', safeOrder]];
+          return [[fn('MIN', col('sectors.code')), safeOrder]];
         }
         return [[sort, safeOrder]];
       })(),

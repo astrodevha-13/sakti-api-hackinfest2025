@@ -31,6 +31,10 @@ const express = require('express');
 const router = express.Router();
 const ctrl = require('../controllers/unitController');
 const auth = require('../middlewares/authMiddleware');
+const { registerUuidParams } = require('../middlewares/validateUuidParam');
+
+// Semua parameter ID di route ini wajib UUID (lihat middlewares/validateUuidParam.js)
+registerUuidParams(router, ['id']);
 
 // =============================================================================
 // READ ROUTES (PUBLIK - Tidak memerlukan autentikasi)

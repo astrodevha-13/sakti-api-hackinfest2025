@@ -242,6 +242,18 @@ function sanitizeString(value, { lowercase = false } = {}) {
   return result;
 }
 
+/**
+ * Menormalkan email untuk penyimpanan dan pencarian: trim + lowercase.
+ * PostgreSQL membandingkan teks secara case-sensitive, jadi tanpa normalisasi
+ * "User@Mail.com" dan "user@mail.com" dianggap dua akun berbeda.
+ *
+ * @param {any} email
+ * @returns {string} Email ternormalisasi, atau string kosong jika input bukan string
+ */
+function normalizeEmail(email) {
+  return typeof email === 'string' ? email.trim().toLowerCase() : '';
+}
+
 // ============================================================================
 // Ekspor Modul
 // ============================================================================
@@ -255,6 +267,7 @@ module.exports = {
   isValidYear,
   parsePagination,
   sanitizeString,
+  normalizeEmail,
 
   // Constants for external use (e.g., in validation middleware)
   MAX_PAGINATION_LIMIT,

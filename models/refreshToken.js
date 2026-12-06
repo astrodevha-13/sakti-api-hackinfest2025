@@ -58,7 +58,6 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.UUID,
         primaryKey: true,
         defaultValue: DataTypes.UUIDV4,
-        collate: 'utf8mb4_bin',
       },
       /**
        * token_hash - SHA-256 hash dari raw refresh token.

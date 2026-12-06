@@ -21,6 +21,10 @@ const express = require('express');
 const router = express.Router();
 const ctrl = require('../controllers/sectorController');
 const auth = require('../middlewares/authMiddleware');
+const { registerUuidParams } = require('../middlewares/validateUuidParam');
+
+// Semua parameter ID di route ini wajib UUID (lihat middlewares/validateUuidParam.js)
+registerUuidParams(router, ['id', 'sector_id', 'sub_sector_id']);
 
 // =============================================================================
 // Middleware untuk write operations (admin & management SBU/PPK)

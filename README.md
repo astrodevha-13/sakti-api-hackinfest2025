@@ -8,10 +8,9 @@
 
 [![Node.js](https://img.shields.io/badge/Node.js-18+-339933?logo=node.js&logoColor=white&style=flat-square)](https://nodejs.org)
 [![Express](https://img.shields.io/badge/Express-4.x-000000?logo=express&logoColor=white&style=flat-square)](https://expressjs.com)
-[![MySQL](https://img.shields.io/badge/MySQL-8.x-4479A1?logo=mysql&logoColor=white&style=flat-square)](https://mysql.com)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Supabase-4169E1?logo=postgresql&logoColor=white&style=flat-square)](https://supabase.com)
 [![Sequelize](https://img.shields.io/badge/Sequelize-6.x-52B0E7?logo=sequelize&logoColor=white&style=flat-square)](https://sequelize.org)
 [![Cloudinary](https://img.shields.io/badge/Cloudinary-CDN-3448C5?logo=cloudinary&logoColor=white&style=flat-square)](https://cloudinary.com)
-[![Railway](https://img.shields.io/badge/Hosted_on-Railway-0B0D0E?logo=railway&logoColor=white&style=flat-square)](https://railway.app)
 
 **RESTful API backend untuk aplikasi SAKTI — platform manajemen dan distribusi layanan inspeksi & sertifikasi PT Sucofindo.**
 
@@ -81,7 +80,7 @@ Dibangun oleh **Fullstack Developer Utama (pihak eksternal)** dari nol hingga pr
 | **Node.js** | 18+ | Event-loop non-blocking cocok untuk I/O-heavy API (DB + Cloudinary) |
 | **Express.js** | ~4.16 | Minimalis tapi kaya ekosistem; tidak memaksakan struktur |
 | **Sequelize ORM** | ^6.37 | Schema-as-code via migrations, model associations, parameterized query aman |
-| **MySQL** | 8.x | Data relasional kompleks dengan hierarki bertingkat; standar enterprise Indonesia |
+| **PostgreSQL** | 15+ (Supabase) | Data relasional dengan hierarki bertingkat; di-hosting di Supabase Free Plan |
 
 ### Keamanan & Autentikasi
 
@@ -118,7 +117,7 @@ Dibangun oleh **Fullstack Developer Utama (pihak eksternal)** dari nol hingga pr
 
 | Platform | Penggunaan |
 |---|---|
-| **Railway** | Managed MySQL hosting via `DATABASE_URL` single string |
+| **Supabase** | Managed PostgreSQL via `DATABASE_URL` (Session pooler, IPv4) |
 | **Cloudinary** | File storage CDN; signed URL expire 60 detik per request download |
 | **Vercel** | Frontend hosting (origin yang di-whitelist di CORS config) |
 
@@ -136,8 +135,8 @@ sakti-api-hackinfest2025/
 ├── bin/www                         # HTTP server bootstrap (port binding, startup errors)
 │
 ├── config/
-│   ├── database.js                 # Sequelize instance + connection pool config
-│   ├── config.js                   # Sequelize CLI config per environment (dev/test/prod)
+│   ├── database.js                 # TIDAK DIPAKAI (sisa versi MySQL), aman dihapus
+│   ├── config.js                   # Satu-satunya config DB (runtime + sequelize-cli), PostgreSQL
 │   └── cloudinary.js               # Cloudinary SDK initialization
 │
 ├── controllers/                    # Business logic — fat controller, satu file per domain
@@ -250,7 +249,7 @@ Incoming HTTP Request
 │  Semua endpoint lain                                                  │
 │    → authenticate (JWT verify + DB lookup user aktif)                 │
 │    → authorize / authorizeAdvanced / denyRole / unitAccess            │
-│    → Controller → Sequelize ORM → MySQL (Railway)                    │
+│    → Controller → Sequelize ORM → PostgreSQL (Supabase)              │
 │    → Upload? → Multer → handleMulterError → Cloudinary CDN            │
 └───────────────────────────────────────────────────────────────────────┘
         │
@@ -624,7 +623,7 @@ Tipe valid: `sbu` · `ppk` · `cabang` · `unit` · `divisi` · `lainnya`
 
 - Node.js >= 18.x
 - npm >= 9.x
-- MySQL 8.x (lokal atau cloud)
+- PostgreSQL 15+ (lokal) atau project Supabase
 - Akun Cloudinary (untuk fitur upload file)
 
 ### Langkah Instalasi
@@ -641,11 +640,11 @@ npm install
 cp .env.example .env
 # Edit .env sesuai konfigurasi Anda
 
-# 4. Buat database (jika menggunakan MySQL lokal)
-mysql -u root -p -e "CREATE DATABASE sakti;"
+# 4. Buat database (jika memakai PostgreSQL lokal; lewati jika memakai Supabase)
+psql -U postgres -c "CREATE DATABASE sakti;"
 
 # 5. Jalankan semua migrations
-npx sequelize-cli db:migrate
+npm run db:migrate
 
 # 6. (Opsional) Jalankan seeders untuk data awal
 npm run seed
@@ -661,6 +660,8 @@ npm run dev
 npm start       # Production server (node ./bin/www)
 npm run dev     # Development dengan hot-reload (nodemon ./bin/www)
 npm run seed    # Jalankan semua database seeders (sequelize db:seed:all)
+npm run db:migrate        # Jalankan migration yang belum dijalankan
+npm run db:migrate:undo   # Batalkan satu migration terakhir
 ```
 
 ### Rollback Migration
@@ -679,15 +680,16 @@ npx sequelize-cli db:migrate:undo:all     # Rollback semua (menghapus semua tabe
 PORT=3000
 NODE_ENV=development          # development | test | production
 
-# ─── Database ─────────────────────────────────────────────────────────────────
-DATABASE_URL=mysql://user:password@host:port/dbname
+# ─── Database (PostgreSQL / Supabase) ────────────────────────────────────────
+DATABASE_URL=postgresql://postgres.<PROJECT_REF>:<PASSWORD>@aws-0-<region>.pooler.supabase.com:5432/postgres
+DB_SSL=true                   # false untuk PostgreSQL lokal
+CORS_ORIGINS=http://localhost:5173,https://sakti-drab.vercel.app
 
 # ─── JWT & Token ──────────────────────────────────────────────────────────────
 # Generate: node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
 JWT_SECRET=ganti_dengan_string_random_minimal_64_karakter
-ACCESS_TOKEN_EXPIRES_IN=1h
-REFRESH_TOKEN_SECRET=ganti_dengan_string_random_berbeda
-REFRESH_TOKEN_EXPIRES_IN=7d
+ACCESS_TOKEN_EXPIRES_IN=15m
+REFRESH_TOKEN_EXPIRES_DAYS=7
 
 # ─── Enkripsi Temporary Password ──────────────────────────────────────────────
 # WAJIB tepat 32 karakter (AES-256-CBC key length)
@@ -731,9 +733,9 @@ FRONTEND_URL=https://sakti-drab.vercel.app  # untuk link di body email
 
 ## 💡 Keputusan Teknis (Why)
 
-### Mengapa MySQL, bukan PostgreSQL atau MongoDB?
+### Mengapa database relasional (PostgreSQL), bukan MongoDB?
 
-Data SAKTI sangat relasional — hierarki portfolio → sub portfolio → sektor → sub sektor membentuk dependensi kuat antar tabel. MySQL menangani foreign key, join, dan CASCADE dengan baik dan merupakan standar di ekosistem enterprise Indonesia. MongoDB akan mempersulit query join yang kompleks tanpa benefit sepadan untuk use case ini.
+Data SAKTI sangat relasional — hierarki portfolio → sub portfolio → sektor → sub sektor membentuk dependensi kuat antar tabel. PostgreSQL menangani foreign key, join, dan CASCADE dengan baik. Versi awal memakai MySQL di Railway; sejak Desember 2026 dipindah ke PostgreSQL di Supabase Free Plan. MongoDB akan mempersulit query join yang kompleks tanpa benefit sepadan untuk use case ini.
 
 ### Mengapa Sequelize ORM, bukan raw query?
 
