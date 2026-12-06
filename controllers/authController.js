@@ -53,6 +53,7 @@ const {
   ChangeRequest,
 } = require('../models');
 const { normalizeEmail } = require('../utils/validators');
+const { ROLES, REGISTRABLE_ROLES, REQUESTABLE_ROLES } = require('../constants/roles');
 
 // ============================================================
 // Helper Functions: Environment Variable Sanitasi & Keamanan
@@ -218,10 +219,16 @@ exports.register = async (req, res) => {
         pesan: 'Password harus minimal 8 karakter dan mengandung huruf besar, huruf kecil, angka, dan simbol',
       });
     }
-    if (role === 'admin') {
+    if (role === ROLES.ADMIN) {
       return res.status(403).json({
         success: false,
         pesan: 'Pendaftaran akun Admin tidak diizinkan melalui endpoint ini',
+      });
+    }
+    if (!REGISTRABLE_ROLES.includes(role)) {
+      return res.status(400).json({
+        success: false,
+        pesan: `Role tidak valid. Pilihan: ${REGISTRABLE_ROLES.join(', ')}`,
       });
     }
     if (!unit_kerja_id) {
@@ -623,9 +630,12 @@ exports.requestChange = async (req, res) => {
     });
     if (!user) return res.status(404).json({ success: false, pesan: 'User tidak ditemukan' });
 
-    // Validasi role
-    if (requested_role && !['admin', 'management', 'viewer'].includes(requested_role)) {
-      return res.status(400).json({ success: false, pesan: 'Role tidak valid' });
+    // Validasi role: role admin tidak bisa diminta lewat change request
+    if (requested_role && !REQUESTABLE_ROLES.includes(requested_role)) {
+      return res.status(400).json({
+        success: false,
+        pesan: `Role yang dapat diajukan: ${REQUESTABLE_ROLES.join(', ')}`,
+      });
     }
 
     // Validasi unit jika ada

@@ -646,7 +646,9 @@ psql -U postgres -c "CREATE DATABASE sakti;"
 # 5. Jalankan semua migrations
 npm run db:migrate
 
-# 6. (Opsional) Jalankan seeders untuk data awal
+# 6. (Opsional) Jalankan seeders untuk data awal.
+#    Password akun contoh diambil dari SEED_DEFAULT_PASSWORD di .env;
+#    jika kosong, password acak ditampilkan sekali di terminal.
 npm run seed
 
 # 7. Jalankan development server

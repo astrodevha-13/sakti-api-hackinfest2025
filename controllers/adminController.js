@@ -32,6 +32,7 @@ const { Op } = require('sequelize');
 const argon2 = require('argon2');
 const crypto = require('crypto');
 const { normalizeEmail } = require('../utils/validators');
+const { ROLES, ALL_ROLES } = require('../constants/roles');
 
 // ============================================================
 // Constants
@@ -965,6 +966,9 @@ exports.createUser = async (req, res) => {
     if (!role) {
       return res.status(400).json({ success: false, pesan: 'Role wajib dipilih' });
     }
+    if (!ALL_ROLES.includes(role)) {
+      return res.status(400).json({ success: false, pesan: `Role tidak valid. Pilihan: ${ALL_ROLES.join(', ')}` });
+    }
     if (role !== 'admin' && !unit_kerja_id) {
       return res.status(400).json({ success: false, pesan: 'Unit kerja wajib diisi untuk role selain admin' });
     }
@@ -1046,7 +1050,10 @@ exports.updateUser = async (req, res) => {
       }
     }
 
-    if (role === 'admin') unit_kerja_id = null;
+    if (role !== undefined && !ALL_ROLES.includes(role)) {
+      return res.status(400).json({ success: false, pesan: `Role tidak valid. Pilihan: ${ALL_ROLES.join(', ')}` });
+    }
+    if (role === ROLES.ADMIN) unit_kerja_id = null;
 
     await user.update({
       email: email !== undefined ? email : user.email,

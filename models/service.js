@@ -68,7 +68,8 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: 'service_id',
         otherKey: 'marketing_kit_id',
         as: 'marketing_kits',
-        timestamps: true,
+        // Pivot hanya punya created_at (diisi DEFAULT NOW() di database), tanpa updated_at
+        timestamps: false,
       });
     }
   }

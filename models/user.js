@@ -37,6 +37,7 @@
 
 'use strict';
 const { Model } = require('sequelize');
+const { ROLES, ALL_ROLES } = require('../constants/roles');
 
 module.exports = (sequelize, DataTypes) => {
   class User extends Model {
@@ -90,7 +91,13 @@ module.exports = (sequelize, DataTypes) => {
       role: {
         type: DataTypes.STRING(15),
         allowNull: false,
-        defaultValue: 'viewer',
+        defaultValue: ROLES.VIEWER,
+        validate: {
+          isIn: {
+            args: [ALL_ROLES],
+            msg: `Role harus salah satu dari: ${ALL_ROLES.join(', ')}`,
+          },
+        },
       },
       is_active: {
         type: DataTypes.BOOLEAN,

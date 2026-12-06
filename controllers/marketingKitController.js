@@ -59,6 +59,56 @@ const ALLOWED_MIME = new Set([
 /** Ekstensi file yang diizinkan */
 const ALLOWED_EXT = new Set(['.pdf', '.doc', '.docx', '.ppt', '.pptx']);
 
+/**
+ * Tipe penyimpanan Cloudinary untuk upload baru. 'authenticated' membuat URL
+ * asli file tidak bisa dibuka langsung; file hanya bisa diambil lewat signed URL
+ * dari endpoint download, yang selalu mencatat download_logs.
+ */
+const SECURE_DELIVERY_TYPE = 'authenticated';
+
+/** Masa berlaku signed URL download (detik) */
+const DOWNLOAD_URL_TTL_SECONDS = 60;
+
+/**
+ * Kolom marketing kit yang boleh dikirim ke client. Lokasi file
+ * (file_path, cloudinary_public_id, delivery_type) sengaja tidak pernah dikirim.
+ */
+const PUBLIC_KIT_ATTRIBUTES = ['id', 'name', 'file_type', 'uploaded_by', 'created_at', 'updated_at'];
+
+/**
+ * Opsi Cloudinary untuk menghapus/mengakses file sesuai tipe penyimpanannya.
+ * @param {MarketingKit|{delivery_type?: string}} kit
+ */
+function cloudinaryFileOptions(kit) {
+  return { resource_type: 'raw', type: kit.delivery_type || 'upload' };
+}
+
+/**
+ * Mengunggah file ke Cloudinary sebagai file privat (authenticated).
+ * @param {string} filePath - Path file sementara dari multer
+ */
+function uploadPrivateFile(filePath) {
+  return cloudinary.uploader.upload(filePath, {
+    folder: 'marketing_kits',
+    resource_type: 'raw',
+    type: SECURE_DELIVERY_TYPE,
+    use_filename: true,
+    unique_filename: true,
+    overwrite: false,
+  });
+}
+
+/**
+ * Bentuk respons publik marketing kit (tanpa lokasi file).
+ * @param {MarketingKit} kit
+ */
+function toPublicKit(kit) {
+  const json = kit.toJSON();
+  return Object.fromEntries(
+    Object.entries(json).filter(([key]) => !['file_path', 'cloudinary_public_id', 'delivery_type'].includes(key))
+  );
+}
+
 // ============================================================
 // Helper Functions (Private)
 // ============================================================
@@ -142,6 +192,7 @@ function ensureCloudinaryConfigured() {
  */
 async function getMarketingKitWithRelations(id) {
   return MarketingKit.findByPk(id, {
+    attributes: PUBLIC_KIT_ATTRIBUTES,
     include: [
       {
         model: Service,
@@ -199,6 +250,7 @@ exports.getAllMarketingKits = async (req, res) => {
     if (file_type) where.file_type = file_type;
 
     const marketingKits = await MarketingKit.findAll({
+      attributes: PUBLIC_KIT_ATTRIBUTES,
       where,
       include,
       order: [['created_at', 'DESC']],
@@ -305,13 +357,7 @@ exports.createMarketingKit = async (req, res) => {
 
       let uploaded;
       try {
-        uploaded = await cloudinary.uploader.upload(file.path, {
-          folder: 'marketing_kits',
-          resource_type: 'raw',
-          use_filename: true,
-          unique_filename: true,
-          overwrite: false,
-        });
+        uploaded = await uploadPrivateFile(file.path);
         uploadedPublicIds.push(uploaded.public_id);
       } finally {
         await safeUnlink(file.path);
@@ -325,18 +371,19 @@ exports.createMarketingKit = async (req, res) => {
             file_type,
             file_path: uploaded.secure_url,
             cloudinary_public_id: uploaded.public_id,
+            delivery_type: SECURE_DELIVERY_TYPE,
             uploaded_by: req.user?.id || null,
           },
           { transaction }
         );
       } catch (dbError) {
         console.error('[createMarketingKit] DB insert gagal, cleanup Cloudinary:', uploaded.public_id);
-        await cloudinary.uploader.destroy(uploaded.public_id, { resource_type: 'raw' }).catch(cleanupErr => console.error('[createMarketingKit] Cleanup gagal:', cleanupErr));
+        await cloudinary.uploader.destroy(uploaded.public_id, cloudinaryFileOptions({ delivery_type: SECURE_DELIVERY_TYPE })).catch(cleanupErr => console.error('[createMarketingKit] Cleanup gagal:', cleanupErr));
         throw dbError;
       }
 
       await newKit.setServices(service_ids, { transaction });
-      createdKits.push({ ...newKit.toJSON(), file_url: uploaded.secure_url });
+      createdKits.push(toPublicKit(newKit));
     }
 
     await transaction.commit();
@@ -348,7 +395,7 @@ exports.createMarketingKit = async (req, res) => {
   } catch (err) {
     if (transaction) await transaction.rollback().catch(rbErr => console.error('[createMarketingKit] Rollback error:', rbErr.message));
     for (const publicId of uploadedPublicIds) {
-      await cloudinary.uploader.destroy(publicId, { resource_type: 'raw' }).catch(cleanupErr => console.error('[createMarketingKit] Cleanup gagal untuk', publicId, cleanupErr));
+      await cloudinary.uploader.destroy(publicId, cloudinaryFileOptions({ delivery_type: SECURE_DELIVERY_TYPE })).catch(cleanupErr => console.error('[createMarketingKit] Cleanup gagal untuk', publicId, cleanupErr));
     }
     console.error('[createMarketingKit] Error:', err);
     return res.status(500).json({
@@ -374,7 +421,7 @@ exports.updateMarketingKit = async (req, res) => {
     const kit = await MarketingKit.findByPk(id);
     if (!kit) {
       if (file) await safeUnlink(file.path);
-      return res.status(404).json({ success: false, error: 'Marketing kit tidak ditemukan' });
+      return res.status(404).json({ success: false, pesan: 'Marketing kit tidak ditemukan' });
     }
 
     if (name !== undefined && name.trim()) {
@@ -385,51 +432,58 @@ exports.updateMarketingKit = async (req, res) => {
     if (file) {
       if (!isAllowedFile(file)) {
         await safeUnlink(file.path);
-        return res.status(400).json({ success: false, error: `Format file tidak didukung: ${path.extname(file.originalname)}` });
+        return res.status(400).json({ success: false, pesan: `Format file tidak didukung: ${path.extname(file.originalname)}` });
       }
       if (file.size > MAX_FILE_SIZE_BYTES) {
         await safeUnlink(file.path);
-        return res.status(400).json({ success: false, error: `Ukuran file melebihi ${MAX_FILE_SIZE_MB} MB` });
+        return res.status(400).json({ success: false, pesan: `Ukuran file melebihi ${MAX_FILE_SIZE_MB} MB` });
       }
 
       let uploadResult;
       try {
-        uploadResult = await cloudinary.uploader.upload(file.path, {
-          resource_type: 'raw',
-          folder: 'marketing_kits',
-          use_filename: true,
-          unique_filename: true,
-        });
+        uploadResult = await uploadPrivateFile(file.path);
       } finally {
         await safeUnlink(file.path);
       }
 
       if (kit.cloudinary_public_id) {
-        await cloudinary.uploader.destroy(kit.cloudinary_public_id, { resource_type: 'raw' }).catch(err => console.warn('Gagal hapus file lama Cloudinary:', err.message));
+        await cloudinary.uploader.destroy(kit.cloudinary_public_id, cloudinaryFileOptions(kit))
+          .catch((err) => console.warn('[updateMarketingKit] Gagal hapus file lama Cloudinary:', err.message));
       }
       kit.file_path = uploadResult.secure_url;
       kit.cloudinary_public_id = uploadResult.public_id;
+      kit.delivery_type = SECURE_DELIVERY_TYPE;
     }
 
-    await kit.save();
-
-    if (service_ids) {
-      const serviceIdArray = Array.isArray(service_ids) ? service_ids : [service_ids];
-      await kit.setServices(serviceIdArray);
+    const rawServiceIds = service_ids ?? req.body?.['service_ids[]'];
+    const serviceIdArray = rawServiceIds === undefined ? null : normalizeServiceIds(rawServiceIds);
+    if (serviceIdArray) {
+      if (!serviceIdArray.length) {
+        return res.status(400).json({ success: false, pesan: 'Minimal satu layanan harus dipilih' });
+      }
+      const servicesCount = await Service.count({ where: { id: serviceIdArray } });
+      if (servicesCount !== serviceIdArray.length) {
+        return res.status(400).json({ success: false, pesan: 'Terdapat ID layanan yang tidak valid. Periksa kembali pilihan layanan.' });
+      }
     }
+
+    await sequelize.transaction(async (transaction) => {
+      await kit.save({ transaction });
+      if (serviceIdArray) await kit.setServices(serviceIdArray, { transaction });
+    });
 
     const updatedKit = await getMarketingKitWithRelations(id);
     return res.json({
       success: true,
+      pesan: 'Marketing kit berhasil diperbarui',
       data: updatedKit,
-      message: 'Marketing kit berhasil diperbarui',
     });
   } catch (error) {
     console.error('[updateMarketingKit] Error:', error);
     if (req.file && req.file.path) await safeUnlink(req.file.path);
     return res.status(500).json({
       success: false,
-      error: 'Gagal memperbarui marketing kit',
+      pesan: 'Gagal memperbarui marketing kit',
       ...(process.env.NODE_ENV === 'development' && { detail: error.message }),
     });
   }
@@ -476,9 +530,8 @@ exports.downloadMarketingKit = async (req, res) => {
       marketingKit.cloudinary_public_id,
       fileExtension,
       {
-        resource_type: 'raw',
-        type: 'upload',
-        expires_at: Math.floor(Date.now() / 1000) + 60,
+        ...cloudinaryFileOptions(marketingKit),
+        expires_at: Math.floor(Date.now() / 1000) + DOWNLOAD_URL_TTL_SECONDS,
         attachment: downloadFilename,
       }
     );
@@ -510,7 +563,7 @@ exports.deleteMarketingKit = async (req, res) => {
 
     if (marketingKit.cloudinary_public_id) {
       try {
-        await cloudinary.uploader.destroy(marketingKit.cloudinary_public_id, { resource_type: 'raw' });
+        await cloudinary.uploader.destroy(marketingKit.cloudinary_public_id, cloudinaryFileOptions(marketingKit));
       } catch (cloudinaryErr) {
         console.warn('[deleteMarketingKit] Gagal hapus dari Cloudinary:', marketingKit.cloudinary_public_id, cloudinaryErr.message);
       }

@@ -60,7 +60,8 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: 'marketing_kit_id',
         otherKey: 'service_id',
         as: 'services',
-        timestamps: true, // pivot memiliki created_at/updated_at
+        // Pivot hanya punya created_at (diisi DEFAULT NOW() di database), tanpa updated_at
+        timestamps: false,
       });
 
       // Log download (audit trail)
@@ -120,6 +121,18 @@ module.exports = (sequelize, DataTypes) => {
       cloudinary_public_id: {
         type: DataTypes.STRING(255),
         allowNull: true, // Bisa null untuk kompatibilitas, tapi sebaiknya NOT NULL di produksi
+      },
+
+      /**
+       * Tipe penyimpanan Cloudinary.
+       *   'authenticated' : file baru; URL asli tidak bisa dibuka tanpa signed URL
+       *   'upload'        : file lama (publik), dipertahankan agar tetap bisa diunduh
+       */
+      delivery_type: {
+        type: DataTypes.STRING(20),
+        allowNull: false,
+        defaultValue: 'upload',
+        validate: { isIn: [['upload', 'authenticated']] },
       },
     },
     {
