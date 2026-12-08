@@ -50,11 +50,21 @@ const managementAccess = auth.authorizeAdvanced({
  * - Pencarian (search) by name/code
  * - Filter berdasarkan portfolio dan sektor
  * - Sorting (name, portfolio, sector)
- * - Pagination (dengan batas maksimum 100 item per halaman)
+ * - Pagination (maksimum 100 item per halaman)
  *
  * @access Semua user terautentikasi
  */
 router.get('/', auth.authenticate, ctrl.getAllServices);
+
+/**
+ * GET /api/services/options
+ *
+ * Daftar ringkas layanan (id, name, code) untuk pilihan di form dan filter.
+ * Harus didaftarkan sebelum /:id.
+ *
+ * @access Semua user terautentikasi
+ */
+router.get('/options', auth.authenticate, ctrl.getServiceOptions);
 
 /**
  * GET /api/services/:id

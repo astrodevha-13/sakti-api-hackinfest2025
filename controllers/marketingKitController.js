@@ -37,6 +37,7 @@ const { MarketingKit, Service, User, DownloadLog, sequelize } = require('../mode
 const fsPromises = require('fs').promises;
 const path = require('path');
 const { Op } = require('sequelize');
+const { parsePagination, buildPaginationMeta, toSearchPattern } = require('../utils/validators');
 const cloudinary = require('../config/cloudinary');
 
 // ============================================================
@@ -216,48 +217,79 @@ async function getMarketingKitWithRelations(id) {
 /**
  * GET /api/marketing-kits
  *
- * Daftar semua marketing kit dengan filter opsional:
- * - search: pencarian nama kit atau nama layanan
- * - service: filter berdasarkan ID layanan
- * - file_type: filter berdasarkan tipe file
+ * Daftar marketing kit berpaginasi dengan filter opsional:
+ * - search: nama kit atau nama/kode layanan terkait
+ * - service: ID layanan terkait
+ * - file_type: tipe file
+ *
+ * Dua tahap query: (1) cari ID kit yang cocok dengan filter, (2) muat kit beserta
+ * SELURUH layanan terkaitnya. Filter tidak boleh ikut memangkas relasi services,
+ * karena form edit menyimpan ulang daftar layanan dari data ini.
  */
 exports.getAllMarketingKits = async (req, res) => {
   try {
-    const { search, service, file_type } = req.query;
+    const { service, file_type } = req.query;
+    const { limit, page, offset } = parsePagination(req.query);
+    const searchPattern = toSearchPattern(req.query.search);
+
     const where = {};
-
-    const include = [
-      {
-        model: Service,
-        as: 'services',
-        attributes: ['id', 'name', 'code'],
-        through: { attributes: [] },
-        ...(service ? { where: { id: service } } : {}),
-      },
-      {
-        model: User,
-        as: 'uploader',
-        attributes: ['id', 'full_name', 'email'],
-      },
-    ];
-
-    if (search) {
+    if (file_type) where.file_type = file_type;
+    if (searchPattern) {
       where[Op.or] = [
-        { name: { [Op.iLike]: `%${search}%` } },
-        { '$services.name$': { [Op.iLike]: `%${search}%` } },
+        { name: { [Op.iLike]: searchPattern } },
+        { '$services.name$': { [Op.iLike]: searchPattern } },
+        { '$services.code$': { [Op.iLike]: searchPattern } },
       ];
     }
-    if (file_type) where.file_type = file_type;
+    if (service) where['$services.id$'] = service;
 
-    const marketingKits = await MarketingKit.findAll({
-      attributes: PUBLIC_KIT_ATTRIBUTES,
+    const needsServiceJoin = Boolean(searchPattern || service);
+    const filterInclude = needsServiceJoin
+      ? [{ model: Service, as: 'services', attributes: [], through: { attributes: [] } }]
+      : [];
+
+    const matches = await MarketingKit.findAll({
+      attributes: ['id', 'created_at'],
       where,
-      include,
-      order: [['created_at', 'DESC']],
+      include: filterInclude,
+      group: ['MarketingKit.id'],
+      order: [['created_at', 'DESC'], ['id', 'ASC']],
       subQuery: false,
+      raw: true,
+    });
+    const total = matches.length;
+    const pageIds = matches.slice(offset, offset + limit).map((row) => row.id);
+
+    const kits = pageIds.length === 0 ? [] : await MarketingKit.findAll({
+      attributes: PUBLIC_KIT_ATTRIBUTES,
+      where: { id: pageIds },
+      include: [
+        {
+          model: Service,
+          as: 'services',
+          attributes: ['id', 'name', 'code'],
+          through: { attributes: [] },
+        },
+        {
+          model: User,
+          as: 'uploader',
+          attributes: ['id', 'full_name', 'email'],
+        },
+      ],
+      order: [[{ model: Service, as: 'services' }, 'name', 'ASC']],
     });
 
-    return res.json({ success: true, data: marketingKits });
+    // Pertahankan urutan hasil tahap 1 (terbaru lebih dulu)
+    const kitById = new Map(kits.map((kit) => [kit.id, kit]));
+    const marketingKits = pageIds.map((id) => kitById.get(id)).filter(Boolean);
+
+    return res.json({
+      success: true,
+      data: {
+        marketing_kits: marketingKits,
+        pagination: buildPaginationMeta({ total, page, limit }),
+      },
+    });
   } catch (error) {
     console.error('[getAllMarketingKits] Error:', error);
     return res.status(500).json({

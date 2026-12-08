@@ -31,15 +31,18 @@ const {
 const { Op } = require('sequelize');
 const argon2 = require('argon2');
 const crypto = require('crypto');
-const { normalizeEmail } = require('../utils/validators');
+const {
+  normalizeEmail,
+  parsePagination,
+  buildPaginationMeta,
+  toSearchPattern,
+} = require('../utils/validators');
 const { ROLES, ALL_ROLES } = require('../constants/roles');
 
 // ============================================================
 // Constants
 // ============================================================
 
-/** Batas maksimum item per halaman (mencegah data dump) */
-const MAX_PAGINATION_LIMIT = 100;
 
 /**
  * Kolom yang diizinkan untuk sorting pada endpoint GET /api/admin/users.
@@ -121,19 +124,6 @@ function decrypt(encryptedText) {
 }
 
 /**
- * Parsing dan validasi parameter pagination dari query string.
- *
- * @param {Object} query - `req.query` dari Express.
- * @returns {{ limit: number, page: number, offset: number }}
- */
-function parsePagination(query) {
-  const limit = Math.min(Math.max(parseInt(query.limit, 10) || 10, 1), MAX_PAGINATION_LIMIT);
-  const page = Math.max(parseInt(query.page, 10) || 1, 1);
-  const offset = (page - 1) * limit;
-  return { limit, page, offset };
-}
-
-/**
  * Validasi format email sederhana.
  *
  * @param {string} email - Alamat email yang akan divalidasi.
@@ -146,6 +136,24 @@ function isValidEmail(email) {
 // ============================================================
 // Controllers
 // ============================================================
+
+/**
+ * Kondisi pencarian nama/email user. Dipakai list user, pendaftaran tertunda,
+ * dan permintaan reset password agar perilakunya sama.
+ *
+ * @param {string} [search]
+ * @returns {Object|null} kondisi WHERE Sequelize, atau null bila tidak ada pencarian
+ */
+function buildUserSearchWhere(search) {
+  const pattern = toSearchPattern(search);
+  if (!pattern) return null;
+  return {
+    [Op.or]: [
+      { full_name: { [Op.iLike]: pattern } },
+      { email: { [Op.iLike]: pattern } },
+    ],
+  };
+}
 
 /**
  * GET /api/admin/dashboard
@@ -227,13 +235,7 @@ exports.getAllUsers = async (req, res) => {
     const { limit, page, offset } = parsePagination(req.query);
 
     // Bangun filter WHERE
-    const where = {};
-    if (search) {
-      where[Op.or] = [
-        { full_name: { [Op.iLike]: `%${search}%` } },
-        { email: { [Op.iLike]: `%${search}%` } },
-      ];
-    }
+    const where = { ...buildUserSearchWhere(search) };
     if (role) where.role = role;
     if (unit) where.unit_kerja_id = unit;
 
@@ -287,12 +289,7 @@ exports.getAllUsers = async (req, res) => {
       success: true,
       data: {
         users,
-        pagination: {
-          total,
-          halaman: page,
-          limit,
-          total_halaman: Math.ceil(total / limit),
-        },
+        pagination: buildPaginationMeta({ total, page, limit }),
       },
     });
   } catch (error) {
@@ -308,14 +305,15 @@ exports.getAllUsers = async (req, res) => {
  * GET /api/admin/waiting-users
  *
  * Daftar pengguna yang menunggu verifikasi (is_verified = null).
- * Diurutkan FIFO (created_at ASC).
+ * Diurutkan FIFO (created_at ASC). Mendukung ?search= (nama/email).
  */
 exports.getWaitingUsers = async (req, res) => {
   try {
     const { limit, page, offset } = parsePagination(req.query);
-    const total = await User.count({ where: { is_verified: null } });
+    const where = { is_verified: null, ...buildUserSearchWhere(req.query.search) };
+    const total = await User.count({ where });
     const users = await User.findAll({
-      where: { is_verified: null },
+      where,
       include: [{ model: Unit, as: 'unit', attributes: ['id', 'name', 'type'] }],
       attributes: ['id', 'full_name', 'email', 'role', 'created_at'],
       order: [['created_at', 'ASC']],
@@ -327,12 +325,7 @@ exports.getWaitingUsers = async (req, res) => {
       success: true,
       data: {
         users,
-        pagination: {
-          total,
-          halaman: page,
-          limit,
-          total_halaman: Math.ceil(total / limit),
-        },
+        pagination: buildPaginationMeta({ total, page, limit }),
       },
     });
   } catch (error) {
@@ -457,6 +450,7 @@ exports.rejectUser = async (req, res) => {
  *
  * Daftar permintaan reset password yang belum diproses.
  * Hanya satu permintaan terawal per user (FIFO).
+ * Filter opsional: ?search= (nama/email), ?role=, ?unit= (ID unit kerja).
  */
 exports.getPasswordResetRequests = async (req, res) => {
   try {
@@ -464,9 +458,15 @@ exports.getPasswordResetRequests = async (req, res) => {
 
     // Permintaan terawal per user ditentukan dari created_at (bukan MIN(id),
     // karena UUID v4 acak dan PostgreSQL tidak punya agregat MIN untuk uuid).
+    const userWhere = { ...buildUserSearchWhere(req.query.search) };
+    if (req.query.role) userWhere.role = req.query.role;
+    if (req.query.unit) userWhere.unit_kerja_id = req.query.unit;
+    const hasUserFilter = Reflect.ownKeys(userWhere).length > 0;
+
     const earliestPerUser = await PasswordResetRequest.findAll({
       where: { is_processed: false },
       attributes: ['id', 'user_id'],
+      include: hasUserFilter ? [{ association: 'user', attributes: [], where: userWhere }] : [],
       order: [['created_at', 'ASC']],
       raw: true,
     });
@@ -483,7 +483,7 @@ exports.getPasswordResetRequests = async (req, res) => {
         success: true,
         data: {
           requests: [],
-          pagination: { total: 0, halaman: page, limit, total_halaman: 0 },
+          pagination: buildPaginationMeta({ total: 0, page, limit }),
         },
       });
     }
@@ -506,12 +506,7 @@ exports.getPasswordResetRequests = async (req, res) => {
       success: true,
       data: {
         requests,
-        pagination: {
-          total: ids.length,
-          halaman: page,
-          limit,
-          total_halaman: Math.ceil(ids.length / limit),
-        },
+        pagination: buildPaginationMeta({ total: ids.length, page, limit }),
       },
     });
   } catch (error) {
@@ -709,12 +704,7 @@ exports.getChangeRequests = async (req, res) => {
       success: true,
       data: {
         requests: formattedRequests,
-        pagination: {
-          total: count,
-          halaman: page,
-          limit,
-          total_halaman: Math.ceil(count / limit),
-        },
+        pagination: buildPaginationMeta({ total: count, page, limit }),
       },
     });
   } catch (error) {
@@ -722,85 +712,6 @@ exports.getChangeRequests = async (req, res) => {
     return res.status(500).json({
       success: false,
       pesan: 'Gagal mengambil daftar permintaan perubahan',
-    });
-  }
-};
-
-/**
- * PUT /api/admin/change-requests/:request_id/process
- *
- * Memproses permintaan perubahan (role dan/atau unit) dalam satu endpoint.
- * Operasi atomik menggunakan transaction.
- */
-exports.processChangeRequest = async (req, res) => {
-  let transaction;
-  try {
-    const { request_id } = req.params;
-    const { action, admin_notes } = req.body;
-
-    if (!['approve', 'reject'].includes(action)) {
-      return res.status(400).json({
-        success: false,
-        pesan: 'Tindakan tidak valid. Gunakan "approve" untuk menyetujui atau "reject" untuk menolak.',
-      });
-    }
-
-    const request = await ChangeRequest.findByPk(request_id, {
-      include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }],
-    });
-
-    if (!request) {
-      return res.status(404).json({ success: false, pesan: 'Permintaan perubahan unit tidak ditemukan' });
-    }
-    if (request.status !== 'pending') {
-      const statusText = request.status === 'approved' ? 'disetujui' : 'ditolak';
-      return res.status(400).json({
-        success: false,
-        pesan: `Permintaan ini sudah ${statusText} sebelumnya`,
-      });
-    }
-
-    transaction = await sequelize.transaction();
-
-    if (action === 'approve') {
-      await User.update(
-        { unit_kerja_id: request.requested_unit_id },
-        { where: { id: request.user.id }, transaction }
-      );
-      await request.update(
-        { status: 'approved', admin_notes: admin_notes || null },
-        { transaction }
-      );
-      await transaction.commit();
-
-      return res.json({
-        success: true,
-        pesan: `Permintaan perubahan unit ${request.user.full_name} berhasil disetujui`,
-        data: {
-          request_id: request.id,
-          user_id: request.user.id,
-          unit_baru_id: request.requested_unit_id,
-        },
-      });
-    } else {
-      await request.update(
-        { status: 'rejected', admin_notes: admin_notes || null },
-        { transaction }
-      );
-      await transaction.commit();
-
-      return res.json({
-        success: true,
-        pesan: `Permintaan perubahan unit ${request.user.full_name} berhasil ditolak`,
-        data: { request_id: request.id, user_id: request.user.id },
-      });
-    }
-  } catch (error) {
-    if (transaction) await transaction.rollback();
-    console.error('[processChangeRequest] Error:', error);
-    return res.status(500).json({
-      success: false,
-      pesan: 'Gagal memproses permintaan perubahan unit',
     });
   }
 };
@@ -895,11 +806,13 @@ exports.getDownloadLogs = async (req, res) => {
       { association: 'user', attributes: ['id', 'full_name', 'email'] },
     ];
 
-    if (search) {
+    const searchPattern = toSearchPattern(search);
+    if (searchPattern) {
       where[Op.or] = [
-        { '$marketing_kit.name$': { [Op.iLike]: `%${search}%` } },
-        { '$user.full_name$': { [Op.iLike]: `%${search}%` } },
-        { purpose: { [Op.iLike]: `%${search}%` } },
+        { '$marketing_kit.name$': { [Op.iLike]: searchPattern } },
+        { '$user.full_name$': { [Op.iLike]: searchPattern } },
+        { '$user.email$': { [Op.iLike]: searchPattern } },
+        { purpose: { [Op.iLike]: searchPattern } },
       ];
     }
 
@@ -926,12 +839,7 @@ exports.getDownloadLogs = async (req, res) => {
       success: true,
       data: {
         logs,
-        pagination: {
-          total,
-          halaman: page,
-          limit,
-          total_halaman: Math.ceil(total / limit),
-        },
+        pagination: buildPaginationMeta({ total, page, limit }),
       },
     });
   } catch (error) {

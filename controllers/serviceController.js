@@ -13,11 +13,10 @@
  *   Modifikasi di sini berlaku untuk getServiceById, createService (response),
  *   dan updateService (response).
  *
- * parsePagination() - Digunakan di getAllServices untuk limit & offset.
+ * parsePagination() dan buildPaginationMeta() berasal dari utils/validators.js
+ *   agar batas dan format pagination sama di semua endpoint list.
  *
  * ALLOWED_SORT_FIELDS - Whitelist kolom yang aman untuk sorting.
- *
- * MAX_PAGINATION_LIMIT - Batas maksimum item per halaman (mencegah data dump) = 20.
  */
 
 // ============================================================
@@ -35,6 +34,7 @@ const {
 } = require('../models');
 const { Op } = require('sequelize');
 const { ROLES } = require('../constants/roles');
+const { parsePagination, buildPaginationMeta, toSearchPattern } = require('../utils/validators');
 
 // ============================================================
 // Constants
@@ -43,30 +43,10 @@ const { ROLES } = require('../constants/roles');
 /** Whitelist kolom yang diizinkan untuk sorting (mencegah SQL injection) */
 const ALLOWED_SORT_FIELDS = ['name', 'portfolio', 'sector'];
 
-/** Batas maksimum item per halaman (mencegah data dump) */
-const MAX_PAGINATION_LIMIT = 20;
 
 // ============================================================
 // Helper Functions (Private)
 // ============================================================
-
-/**
- * Mem-parsing dan memvalidasi parameter pagination dari query string.
- * Menerapkan batas maksimum untuk mencegah request yang mengambil seluruh data.
- *
- * @param {Object} query - req.query dari Express
- * @returns {{ limit: number, page: number, offset: number }}
- */
-function parsePagination(query) {
-  const limit = Math.min(
-    Math.max(parseInt(query.limit, 10) || 10, 1),
-    MAX_PAGINATION_LIMIT
-  );
-  const page = Math.max(parseInt(query.page, 10) || 1, 1);
-  const offset = (page - 1) * limit;
-  return { limit, page, offset };
-}
-
 
 /**
  * Memetakan error Sequelize ke respons 4xx yang bisa dipahami user.
@@ -146,6 +126,26 @@ function validateRevenue(value) {
 // ============================================================
 
 /**
+ * GET /api/services/options
+ *
+ * Daftar ringkas seluruh layanan (id, name, code) untuk kebutuhan pilihan di form
+ * dan filter. Tidak berpaginasi karena hanya berisi tiga kolom ringan; pemakaian
+ * ini menggantikan pemanggilan list berpaginasi dengan limit besar.
+ */
+exports.getServiceOptions = async (req, res) => {
+  try {
+    const services = await Service.findAll({
+      attributes: ['id', 'name', 'code'],
+      order: [['name', 'ASC']],
+    });
+    return res.json({ success: true, data: services });
+  } catch (error) {
+    console.error('[getServiceOptions] Error:', error);
+    return res.status(500).json({ success: false, pesan: 'Gagal mengambil daftar pilihan layanan' });
+  }
+};
+
+/**
  * GET /api/services
  *
  * Mendapatkan daftar layanan dengan dukungan filter, sorting, dan pagination.
@@ -159,7 +159,7 @@ function validateRevenue(value) {
  * @query {string} [sort=name] - Kolom sorting (name|portfolio|sector)
  * @query {string} [order=asc] - Arah sorting (asc|desc)
  * @query {number} [page=1] - Halaman
- * @query {number} [limit=10] - Item per halaman (maks 20)
+ * @query {number} [limit=10] - Item per halaman (maks 100)
  */
 exports.getAllServices = async (req, res) => {
   try {
@@ -184,10 +184,11 @@ exports.getAllServices = async (req, res) => {
 
     // Where clause untuk pencarian teks
     const where = {};
-    if (search) {
+    const searchPattern = toSearchPattern(search);
+    if (searchPattern) {
       where[Op.or] = [
-        { name: { [Op.iLike]: `%${search}%` } },
-        { code: { [Op.iLike]: `%${search}%` } },
+        { name: { [Op.iLike]: searchPattern } },
+        { code: { [Op.iLike]: searchPattern } },
       ];
     }
 
@@ -282,12 +283,7 @@ exports.getAllServices = async (req, res) => {
     if (serviceIds.length === 0) {
       return res.json({
         success: true,
-        data: {
-          total: totalCount,
-          halaman: page,
-          limit,
-          layanan: [],
-        },
+        data: { layanan: [], pagination: buildPaginationMeta({ total: totalCount, page, limit }) },
       });
     }
 
@@ -296,7 +292,7 @@ exports.getAllServices = async (req, res) => {
       where: { id: serviceIds },
       include: [
         { model: Portfolio, as: 'portfolio', attributes: ['name'] },
-        { model: SubPortfolio, as: 'sub_portfolio', attributes: ['code'] },
+        { model: SubPortfolio, as: 'sub_portfolio', attributes: ['name'] },
         {
           model: Sector,
           as: 'sectors',
@@ -316,18 +312,13 @@ exports.getAllServices = async (req, res) => {
       name: s.name,
       code: s.code,
       portfolio: s.portfolio?.name || null,
-      sub_portfolio: s.sub_portfolio?.code || null,
+      sub_portfolio: s.sub_portfolio?.name || null,
       sectors: (s.sectors || []).map((sec) => sec.code),
     }));
 
     return res.json({
       success: true,
-      data: {
-        total: totalCount,
-        halaman: page,
-        limit,
-        layanan: formatted,
-      },
+      data: { layanan: formatted, pagination: buildPaginationMeta({ total: totalCount, page, limit }) },
     });
   } catch (error) {
     console.error('[getAllServices] Error:', error);

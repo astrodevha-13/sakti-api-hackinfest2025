@@ -222,6 +222,30 @@ function parsePagination(query, maxLimit = MAX_PAGINATION_LIMIT) {
 }
 
 /**
+ * Membentuk metadata pagination dengan format seragam untuk semua endpoint list.
+ *
+ * @param {{ total: number, page: number, limit: number }} params
+ * @returns {{ total: number, halaman: number, limit: number, total_halaman: number }}
+ */
+function buildPaginationMeta({ total, page, limit }) {
+  return { total, halaman: page, limit, total_halaman: Math.ceil(total / limit) };
+}
+
+/**
+ * Mengubah input pencarian bebas menjadi pola ILIKE yang aman.
+ * Karakter wildcard (%, _) dan backslash di-escape agar dicari apa adanya.
+ *
+ * @param {any} value
+ * @returns {string|null} Pola `%kata%`, atau null jika kosong
+ */
+function toSearchPattern(value) {
+  if (typeof value !== 'string') return null;
+  const term = value.trim();
+  if (!term) return null;
+  return `%${term.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+}
+
+/**
  * Membersihkan string dari spasi berlebih dan opsional mengubah ke lowercase.
  * Berguna untuk normalisasi input sebelum disimpan ke database.
  *
@@ -266,6 +290,8 @@ module.exports = {
   isPositiveNumber,
   isValidYear,
   parsePagination,
+  buildPaginationMeta,
+  toSearchPattern,
   sanitizeString,
   normalizeEmail,
 

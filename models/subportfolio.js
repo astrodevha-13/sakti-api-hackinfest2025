@@ -84,17 +84,8 @@ module.exports = (sequelize, DataTypes) => {
         onDelete: 'CASCADE',
         onUpdate: 'CASCADE',
       },
-      /** description - Deskripsi sub portfolio (opsional, berasal dari data lama). */
-      description: {
-        type: DataTypes.TEXT,
-        allowNull: true,
-      },
-      /** is_active - Penanda sub portfolio aktif; default true. */
-      is_active: {
-        type: DataTypes.BOOLEAN,
-        allowNull: false,
-        defaultValue: true,
-      },
+      // Kolom legacy di database (description, is_active) sengaja tidak dideklarasikan:
+      // aplikasi tidak memakainya, dan model tetap berjalan meski migrasi 20261209000000 belum dijalankan.
     },
     {
       sequelize,

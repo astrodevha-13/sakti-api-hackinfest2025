@@ -59,22 +59,8 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: false,
         unique: true,
       },
-      /** code - Kode portfolio (opsional, berasal dari data lama). */
-      code: {
-        type: DataTypes.STRING(50),
-        allowNull: true,
-      },
-      /** description - Deskripsi portfolio (opsional). */
-      description: {
-        type: DataTypes.TEXT,
-        allowNull: true,
-      },
-      /** is_active - Penanda portfolio aktif; default true. */
-      is_active: {
-        type: DataTypes.BOOLEAN,
-        allowNull: false,
-        defaultValue: true,
-      },
+      // Kolom legacy di database (code, description, is_active) sengaja tidak dideklarasikan:
+      // aplikasi tidak memakainya, dan model tetap berjalan meski migrasi 20261209000000 belum dijalankan.
     },
     {
       sequelize,

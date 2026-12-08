@@ -10,6 +10,7 @@
  * - Satu transaksi: gagal di tengah jalan tidak meninggalkan skema setengah jadi.
  *
  * Catatan insert dari dump MySQL: is_active bertipe boolean, tulis true/false (bukan 1/0).
+ * Model Sequelize sengaja tidak mendeklarasikan kolom ini karena aplikasi tidak memakainya.
  */
 const buildColumns = (Sequelize) => ({
   portfolios: {
