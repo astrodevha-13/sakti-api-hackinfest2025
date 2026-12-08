@@ -93,13 +93,24 @@ router.get('/:id', ...noViewer, ctrl.getMarketingKitById);
 /**
  * POST /api/marketing-kits/:id/download
  *
- * Menghasilkan signed Cloudinary URL (expire 60 detik) dan redirect ke file.
- * Mencatat setiap download ke tabel download_logs untuk audit trail.
+ * Mencatat setiap download ke tabel download_logs untuk audit trail, lalu
+ * mengembalikan file_url: tautan bertoken berumur 60 detik untuk dibuka di tab baru.
  *
  * @body {string} purpose - Alasan download (wajib diisi)
  * @access Semua role kecuali viewer
  */
 router.post('/:id/download', ...noViewer, ctrl.downloadMarketingKit);
+
+/**
+ * GET /api/marketing-kits/:id/file?token=...
+ *
+ * Menyajikan file (PDF inline, format Office sebagai unduhan). Sengaja tanpa
+ * middleware authenticate: navigasi tab baru tidak membawa header Authorization,
+ * jadi otorisasinya adalah token file dari endpoint download di atas.
+ *
+ * @access Pemegang token file yang masih berlaku
+ */
+router.get('/:id/file', ctrl.streamMarketingKitFile);
 
 // =============================================================================
 // WRITE Endpoints (Hanya admin + management SBU/PPK)

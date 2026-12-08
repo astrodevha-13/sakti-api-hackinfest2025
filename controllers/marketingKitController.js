@@ -16,10 +16,15 @@
  *   1. Validasi purpose (wajib diisi)
  *   2. Cari marketing kit di DB
  *   3. Catat DownloadLog ke DB
- *   4. Generate signed Cloudinary URL (expire 60 detik)
- *   5. Redirect client ke URL tersebut (atau kembalikan JSON dengan download_url)
+ *   4. Terbitkan tautan file bertoken (berlaku 60 detik) dan kembalikan sebagai file_url
  *
- * Signed URL expire cepat (60 detik) untuk mencegah sharing ulang.
+ * GET /api/marketing-kits/:id/file?token=...
+ *   Dibuka client di tab baru (navigasi browser tidak membawa header Authorization,
+ *   sehingga otorisasi memakai token dari langkah di atas). Backend mengambil file
+ *   dari Cloudinary lewat signed URL lalu menyajikannya: PDF inline, format Office
+ *   sebagai unduhan. File tidak pernah dibuka langsung dari URL Cloudinary.
+ *
+ * Token dan signed URL berumur 60 detik untuk mencegah sharing ulang.
  *
  * ============================================================
  * PANDUAN MAINTENANCE
@@ -37,7 +42,10 @@ const { MarketingKit, Service, User, DownloadLog, sequelize } = require('../mode
 const fsPromises = require('fs').promises;
 const path = require('path');
 const { Op } = require('sequelize');
+const { Readable } = require('stream');
+const { pipeline } = require('stream/promises');
 const { parsePagination, buildPaginationMeta, toSearchPattern } = require('../utils/validators');
+const { issueFileAccessToken, verifyFileAccessToken, buildContentDisposition } = require('../utils/fileDelivery');
 const cloudinary = require('../config/cloudinary');
 
 // ============================================================
@@ -67,8 +75,20 @@ const ALLOWED_EXT = new Set(['.pdf', '.doc', '.docx', '.ppt', '.pptx']);
  */
 const SECURE_DELIVERY_TYPE = 'authenticated';
 
-/** Masa berlaku signed URL download (detik) */
+/** Masa berlaku tautan file dan signed URL Cloudinary (detik) */
 const DOWNLOAD_URL_TTL_SECONDS = 60;
+
+/**
+ * Cara penyajian per ekstensi. Hanya PDF yang bisa ditampilkan browser di tab baru;
+ * format Office selalu diunduh dengan nama file yang benar.
+ */
+const FILE_DELIVERY = {
+  '.pdf': { mime: 'application/pdf', disposition: 'inline' },
+  '.doc': { mime: 'application/msword', disposition: 'attachment' },
+  '.docx': { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', disposition: 'attachment' },
+  '.ppt': { mime: 'application/vnd.ms-powerpoint', disposition: 'attachment' },
+  '.pptx': { mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', disposition: 'attachment' },
+};
 
 /**
  * Kolom marketing kit yang boleh dikirim ke client. Lokasi file
@@ -524,8 +544,8 @@ exports.updateMarketingKit = async (req, res) => {
 /**
  * POST /api/marketing-kits/:id/download
  *
- * Generate signed Cloudinary URL (expire 60 detik) dan redirect client.
- * Mencatat setiap download ke tabel download_logs untuk audit trail.
+ * Mencatat download ke download_logs (audit trail) lalu menerbitkan tautan file
+ * bertoken yang berlaku 60 detik. Client membuka tautan itu di tab baru.
  *
  * Validasi purpose wajib diisi sebelum membuat log download.
  */
@@ -555,27 +575,101 @@ exports.downloadMarketingKit = async (req, res) => {
       purpose: purpose.trim(),
     });
 
-    const fileExtension = path.extname(marketingKit.file_path || '').replace('.', '') || 'pdf';
-    const downloadFilename = marketingKit.name || 'file';
+    const token = issueFileAccessToken({ kitId: id, userId: req.user.id }, DOWNLOAD_URL_TTL_SECONDS);
+    const fileUrl = `${req.protocol}://${req.get('host')}${req.baseUrl}/${id}/file?token=${encodeURIComponent(token)}`;
 
-    const signedUrl = cloudinary.utils.private_download_url(
-      marketingKit.cloudinary_public_id,
-      fileExtension,
-      {
-        ...cloudinaryFileOptions(marketingKit),
-        expires_at: Math.floor(Date.now() / 1000) + DOWNLOAD_URL_TTL_SECONDS,
-        attachment: downloadFilename,
-      }
-    );
-
-    // Kembalikan JSON agar frontend bisa melakukan redirect
-    return res.json({
-      success: true,
-      download_url: signedUrl,
-    });
+    return res.json({ success: true, file_url: fileUrl });
   } catch (error) {
     console.error('[downloadMarketingKit] Error:', error);
     return res.status(500).json({ success: false, pesan: 'Gagal mendownload marketing kit' });
+  }
+};
+
+/**
+ * Mengirim error untuk endpoint file. Endpoint ini dibuka lewat navigasi browser,
+ * jadi browser (Accept: text/html) mendapat halaman pesan singkat, bukan JSON mentah.
+ * Pesan selalu teks tetap dari kode ini, tidak pernah berisi input user.
+ */
+function sendFileError(req, res, status, message) {
+  if (req.accepts(['json', 'html']) === 'html') {
+    return res.status(status).type('html').send(
+      '<!doctype html><html lang="id"><head><meta charset="utf-8">' +
+      '<meta name="viewport" content="width=device-width, initial-scale=1"><title>SAKTI</title></head>' +
+      '<body style="font-family:sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem">' +
+      `<h1 style="font-size:1.25rem">File tidak dapat dibuka</h1><p>${message}</p></body></html>`
+    );
+  }
+  return res.status(status).json({ success: false, pesan: message });
+}
+
+/**
+ * GET /api/marketing-kits/:id/file?token=...
+ *
+ * Menyajikan file marketing kit. Otorisasi memakai token dari downloadMarketingKit,
+ * bukan header Authorization, karena tab baru dibuka lewat navigasi browser.
+ */
+exports.streamMarketingKitFile = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { token } = req.query;
+
+    try {
+      if (typeof token !== 'string' || !token) throw new Error('Token tidak ada');
+      verifyFileAccessToken(token, id);
+    } catch {
+      return sendFileError(req, res, 401, 'Tautan file tidak valid atau sudah kedaluwarsa. Ulangi unduhan dari aplikasi.');
+    }
+
+    const marketingKit = await MarketingKit.findByPk(id);
+    if (!marketingKit || !marketingKit.cloudinary_public_id) {
+      return sendFileError(req, res, 404, 'File tidak ditemukan.');
+    }
+
+    const extension = path.extname(marketingKit.file_path || '') || '.pdf';
+    const delivery = FILE_DELIVERY[extension.toLowerCase()];
+    if (!delivery) {
+      return sendFileError(req, res, 415, `Format file tidak didukung: ${extension}`);
+    }
+
+    const signedUrl = cloudinary.utils.private_download_url(
+      marketingKit.cloudinary_public_id,
+      extension.replace('.', ''),
+      {
+        ...cloudinaryFileOptions(marketingKit),
+        expires_at: Math.floor(Date.now() / 1000) + DOWNLOAD_URL_TTL_SECONDS,
+      }
+    );
+
+    const upstream = await fetch(signedUrl);
+    if (!upstream.ok || !upstream.body) {
+      console.error('[streamMarketingKitFile] Cloudinary menolak permintaan:', upstream.status, marketingKit.cloudinary_public_id);
+      const status = upstream.status === 404 ? 404 : 502;
+      return sendFileError(req, res, status, status === 404
+        ? 'File tidak ditemukan di penyimpanan. Minta admin mengunggah ulang file ini.'
+        : 'Penyimpanan file tidak dapat dihubungi. Coba lagi nanti.');
+    }
+
+    res.status(200);
+    res.set({
+      'Content-Type': delivery.mime,
+      'Content-Disposition': buildContentDisposition(delivery.disposition, `${marketingKit.name}${extension}`),
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    // CSP bawaan helmet (object-src 'none') membuat penampil PDF browser menolak menampilkan file.
+    // Aman dilepas di sini: respons hanya berisi file biner dengan Content-Type tetap dan nosniff.
+    res.removeHeader('Content-Security-Policy');
+    const contentLength = upstream.headers.get('content-length');
+    if (contentLength) res.set('Content-Length', contentLength);
+
+    await pipeline(Readable.fromWeb(upstream.body), res);
+  } catch (error) {
+    console.error('[streamMarketingKitFile] Error:', error);
+    if (res.headersSent) {
+      res.destroy(error);
+      return;
+    }
+    sendFileError(req, res, 500, 'Gagal membuka file marketing kit.');
   }
 };
 
