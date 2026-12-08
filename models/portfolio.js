@@ -59,6 +59,22 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: false,
         unique: true,
       },
+      /** code - Kode portfolio (opsional, berasal dari data lama). */
+      code: {
+        type: DataTypes.STRING(50),
+        allowNull: true,
+      },
+      /** description - Deskripsi portfolio (opsional). */
+      description: {
+        type: DataTypes.TEXT,
+        allowNull: true,
+      },
+      /** is_active - Penanda portfolio aktif; default true. */
+      is_active: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: true,
+      },
     },
     {
       sequelize,

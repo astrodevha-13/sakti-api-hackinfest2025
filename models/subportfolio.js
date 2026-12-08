@@ -84,6 +84,17 @@ module.exports = (sequelize, DataTypes) => {
         onDelete: 'CASCADE',
         onUpdate: 'CASCADE',
       },
+      /** description - Deskripsi sub portfolio (opsional, berasal dari data lama). */
+      description: {
+        type: DataTypes.TEXT,
+        allowNull: true,
+      },
+      /** is_active - Penanda sub portfolio aktif; default true. */
+      is_active: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: true,
+      },
     },
     {
       sequelize,
