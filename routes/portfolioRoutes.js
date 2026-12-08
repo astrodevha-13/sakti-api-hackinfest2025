@@ -7,7 +7,7 @@
  * ============================================================
  * PERBAIKAN DALAM FILE INI
  * ============================================================
- * [BUG #15 — KRITIS] Urutan route yang salah menyebabkan GET /sub-portfolios
+ * [BUG #15 - KRITIS] Urutan route yang salah menyebabkan GET /sub-portfolios
  *   selalu ditangani oleh GET /:id (karena Express mengevaluasi secara berurutan).
  *   Akibatnya: /api/portfolios/sub-portfolios mengembalikan 404.
  *   SOLUSI: Semua route statis (path literal) harus didefinisikan SEBELUM

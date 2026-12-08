@@ -1,7 +1,7 @@
 /**
  * models/subPortfolio.js
  *
- * Model untuk Sub Portfolio — sub-kategori di bawah Portfolio.
+ * Model untuk Sub Portfolio - sub-kategori di bawah Portfolio.
  * Sub portfolio digunakan untuk mengelompokkan layanan secara lebih spesifik
  * dalam suatu portfolio.
  *

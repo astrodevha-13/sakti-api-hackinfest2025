@@ -15,7 +15,7 @@
  * ============================================================
  * STRUKTUR OTORISASI
  * ============================================================
- * - READ (GET) : Publik (tanpa autentikasi) — untuk keperluan registrasi
+ * - READ (GET) : Publik (tanpa autentikasi) - untuk keperluan registrasi
  * - WRITE (POST, PUT, DELETE) : Hanya admin (auth.authorize('admin'))
  *
  * ============================================================

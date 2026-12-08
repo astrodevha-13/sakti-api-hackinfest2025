@@ -16,7 +16,7 @@
  * di unitRoutes.js untuk kedua endpoint tersebut.
  *
  * ============================================================
- * TIPE UNIT (ENUM) — Sumber Kebenaran Tunggal
+ * TIPE UNIT (ENUM) - Sumber Kebenaran Tunggal
  * ============================================================
  * UNIT_TYPES diimpor dari models/unit.js untuk menjaga konsistensi antara
  * validasi controller dan ENUM yang terdaftar di database.

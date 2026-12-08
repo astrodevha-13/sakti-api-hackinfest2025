@@ -44,7 +44,7 @@ const app = express();
 
 /**
  * Melakukan autentikasi koneksi ke database.
- * Server tetap berjalan meskipun gagal — Sequelize akan retry per query.
+ * Server tetap berjalan meskipun gagal - Sequelize akan retry per query.
  */
 sequelize.authenticate()
   .then(() => console.log('[DB] Koneksi database berhasil'))
@@ -100,11 +100,14 @@ function skipRateLimit() {
 /**
  * globalLimiter - Rate limiter untuk semua endpoint.
  * Melindungi dari DDoS sederhana dan scraping berlebihan.
- * 100 request per 15 menit per IP.
+ *
+ * Default 1000 request per 15 menit per IP (atur lewat RATE_LIMIT_MAX).
+ * Satu halaman SPA memanggil 2-5 endpoint, dan karyawan satu kantor sering
+ * keluar lewat satu IP publik (NAT), jadi batas 100 akan memblokir user sah.
  */
 const globalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,           // 15 menit
-  max: 100,                           // 100 request per window
+  max: Number(process.env.RATE_LIMIT_MAX) || 1000,
   standardHeaders: true,              // Kirim header RateLimit-* standar
   legacyHeaders: false,               // Matikan header X-RateLimit-* lama
   message: {

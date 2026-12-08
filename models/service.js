@@ -1,7 +1,7 @@
 /**
  * models/service.js
  *
- * Model untuk Layanan (Service) — inti dari sistem SAKTI.
+ * Model untuk Layanan (Service) - inti dari sistem SAKTI.
  * Sebuah layanan memiliki relasi ke Portfolio, SubPortfolio, Sektor, SubSektor,
  * Marketing Kit, dan data Revenue.
  *

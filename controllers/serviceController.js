@@ -9,15 +9,15 @@
  * ============================================================
  * PANDUAN MAINTENANCE
  * ============================================================
- * buildFullInclude() — Helper untuk include relasi lengkap.
+ * buildFullInclude() - Helper untuk include relasi lengkap.
  *   Modifikasi di sini berlaku untuk getServiceById, createService (response),
  *   dan updateService (response).
  *
- * parsePagination() — Digunakan di getAllServices untuk limit & offset.
+ * parsePagination() - Digunakan di getAllServices untuk limit & offset.
  *
- * ALLOWED_SORT_FIELDS — Whitelist kolom yang aman untuk sorting.
+ * ALLOWED_SORT_FIELDS - Whitelist kolom yang aman untuk sorting.
  *
- * MAX_PAGINATION_LIMIT — Batas maksimum item per halaman (mencegah data dump) = 20.
+ * MAX_PAGINATION_LIMIT - Batas maksimum item per halaman (mencegah data dump) = 20.
  */
 
 // ============================================================
@@ -34,6 +34,7 @@ const {
   ServiceRevenue,
 } = require('../models');
 const { Op } = require('sequelize');
+const { ROLES } = require('../constants/roles');
 
 // ============================================================
 // Constants
@@ -66,6 +67,24 @@ function parsePagination(query) {
   return { limit, page, offset };
 }
 
+
+/**
+ * Memetakan error Sequelize ke respons 4xx yang bisa dipahami user.
+ * @returns {{status: number, pesan: string}|null} null jika bukan kesalahan input
+ */
+function mapInputError(error) {
+  switch (error.name) {
+    case 'SequelizeValidationError':
+      return { status: 400, pesan: error.errors?.[0]?.message || 'Data layanan tidak valid' };
+    case 'SequelizeUniqueConstraintError':
+      return { status: 409, pesan: 'Nama atau kode layanan sudah digunakan' };
+    case 'SequelizeForeignKeyConstraintError':
+      return { status: 400, pesan: 'Portfolio, unit, sektor, atau sub sektor yang dipilih tidak ditemukan' };
+    default:
+      return null;
+  }
+}
+
 /**
  * Membangun array include untuk detail lengkap layanan.
  * Digunakan di getServiceById, createService (response), updateService (response).
@@ -86,7 +105,7 @@ function buildFullInclude() {
     {
       model: SubSector,
       as: 'sub_sectors',
-      attributes: ['id', 'name', 'code'],
+      attributes: ['id', 'name', 'code', 'sector_id'],
       through: { attributes: [] },
     },
     {
@@ -346,6 +365,10 @@ exports.getServiceById = async (req, res) => {
       serviceData.revenues = [...serviceData.revenues].sort(
         (a, b) => parseFloat(b.revenue) - parseFloat(a.revenue)
       );
+      // Nilai pendapatan hanya untuk admin & management; viewer cukup melihat daftar pelanggan
+      if (req.user.role === ROLES.VIEWER) {
+        serviceData.revenues = serviceData.revenues.map(({ revenue, ...rest }) => rest);
+      }
     }
 
     return res.json({ success: true, data: serviceData });
@@ -394,6 +417,16 @@ exports.createService = async (req, res) => {
       return res.status(400).json({
         success: false,
         pesan: 'Nama layanan wajib diisi',
+      });
+    }
+
+    // Kode layanan di-generate dari sub_portfolio.code (hook beforeCreate di models/service.js),
+    // jadi portfolio dan sub portfolio wajib ada.
+    if (!portfolio_id || !sub_portfolio_id) {
+      await transaction.rollback();
+      return res.status(400).json({
+        success: false,
+        pesan: 'Portfolio dan sub portfolio wajib dipilih',
       });
     }
 
@@ -522,14 +555,12 @@ exports.createService = async (req, res) => {
       data: createdService,
     });
   } catch (error) {
-    await transaction.rollback();
+    if (!transaction.finished) await transaction.rollback();
     console.error('[createService] Error:', error);
 
-    if (error.name === 'SequelizeUniqueConstraintError') {
-      return res.status(409).json({
-        success: false,
-        pesan: 'Nama atau kode layanan sudah digunakan. Silakan coba lagi.',
-      });
+    const inputError = mapInputError(error);
+    if (inputError) {
+      return res.status(inputError.status).json({ success: false, pesan: inputError.pesan });
     }
 
     return res.status(500).json({
@@ -594,25 +625,33 @@ exports.updateService = async (req, res) => {
       }
     }
 
-    // Safe partial update: hanya field yang dikirim yang diubah
-    await service.update({
-      name: name !== undefined ? name.trim() : service.name,
-      group: group !== undefined ? group : service.group,
-      intro_video_url: intro_video_url !== undefined ? intro_video_url : service.intro_video_url,
-      overview: overview !== undefined ? overview : service.overview,
-      scope: scope !== undefined ? scope : service.scope,
-      benefit: benefit !== undefined ? benefit : service.benefit,
-      output: output !== undefined ? output : service.output,
-      regulation_ref: regulation_ref !== undefined ? regulation_ref : service.regulation_ref,
-      sbu_owner_id: sbu_owner_id !== undefined ? sbu_owner_id : service.sbu_owner_id,
-    });
+    // Safe partial update: hanya field yang dikirim yang diubah.
+    // Field dan relasi disimpan dalam satu transaksi agar tidak tersimpan setengah.
+    const transaction = await Service.sequelize.transaction();
+    try {
+      await service.update({
+        name: name !== undefined ? name.trim() : service.name,
+        group: group !== undefined ? group : service.group,
+        intro_video_url: intro_video_url !== undefined ? intro_video_url : service.intro_video_url,
+        overview: overview !== undefined ? overview : service.overview,
+        scope: scope !== undefined ? scope : service.scope,
+        benefit: benefit !== undefined ? benefit : service.benefit,
+        output: output !== undefined ? output : service.output,
+        regulation_ref: regulation_ref !== undefined ? regulation_ref : service.regulation_ref,
+        sbu_owner_id: sbu_owner_id !== undefined ? sbu_owner_id : service.sbu_owner_id,
+      }, { transaction });
 
-    // Update relasi many-to-many (mendukung array kosong untuk hapus semua)
-    if (sectors !== undefined) {
-      await service.setSectors(sectors);
-    }
-    if (sub_sectors !== undefined) {
-      await service.setSub_sectors(sub_sectors);
+      // Update relasi many-to-many (mendukung array kosong untuk hapus semua)
+      if (sectors !== undefined) {
+        await service.setSectors(sectors, { transaction });
+      }
+      if (sub_sectors !== undefined) {
+        await service.setSub_sectors(sub_sectors, { transaction });
+      }
+      await transaction.commit();
+    } catch (error) {
+      await transaction.rollback();
+      throw error;
     }
 
     const updatedService = await Service.findByPk(id, {
@@ -626,6 +665,10 @@ exports.updateService = async (req, res) => {
     });
   } catch (error) {
     console.error('[updateService] Error:', error);
+    const inputError = mapInputError(error);
+    if (inputError) {
+      return res.status(inputError.status).json({ success: false, pesan: inputError.pesan });
+    }
     return res.status(500).json({
       success: false,
       pesan: 'Gagal memperbarui layanan',

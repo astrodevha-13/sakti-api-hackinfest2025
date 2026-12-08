@@ -470,30 +470,65 @@ exports.logoutAll = async (req, res) => {
  *
  * Mengambil profil pengguna yang sedang login (data terkini dari DB).
  */
+const PROFILE_QUERY = {
+  attributes: ['id', 'full_name', 'email', 'role', 'last_login', 'created_at'],
+  include: [{ model: Unit, as: 'unit', attributes: ['id', 'name', 'type'] }],
+};
+const FULL_NAME_MAX_LENGTH = 100;
+
+/** Bentuk respons profil yang dipakai GET dan PUT /auth/profile. */
+function toProfileResponse(user) {
+  return {
+    id: user.id,
+    full_name: user.full_name,
+    email: user.email,
+    role: user.role,
+    unit_kerja: user.unit ? { id: user.unit.id, name: user.unit.name, type: user.unit.type } : null,
+    last_login: user.last_login,
+    bergabung: user.created_at,
+  };
+}
+
 exports.getProfile = async (req, res) => {
   try {
-    const user = await User.findByPk(req.user.id, {
-      attributes: ['id', 'full_name', 'email', 'role', 'last_login', 'created_at'],
-      include: [{ model: Unit, as: 'unit', attributes: ['id', 'name', 'type'] }],
-    });
+    const user = await User.findByPk(req.user.id, PROFILE_QUERY);
     if (!user) {
       return res.status(404).json({ success: false, pesan: 'User tidak ditemukan' });
     }
-    return res.json({
-      success: true,
-      data: {
-        id: user.id,
-        full_name: user.full_name,
-        email: user.email,
-        role: user.role,
-        unit_kerja: user.unit ? { id: user.unit.id, name: user.unit.name, type: user.unit.type } : null,
-        last_login: user.last_login,
-        bergabung: user.created_at,
-      },
-    });
+    return res.json({ success: true, data: toProfileResponse(user) });
   } catch (error) {
     console.error('[getProfile] Error:', error);
     return res.status(500).json({ success: false, pesan: 'Gagal mengambil profil' });
+  }
+};
+
+/**
+ * PUT /api/auth/profile
+ *
+ * Mengubah nama lengkap pengguna yang sedang login.
+ * Email, role, dan unit kerja tidak bisa diubah di sini: role/unit lewat
+ * change request (POST /auth/change-request), email lewat admin.
+ */
+exports.updateProfile = async (req, res) => {
+  try {
+    const fullName = typeof req.body.full_name === 'string' ? req.body.full_name.trim().replace(/\s+/g, ' ') : '';
+    if (!fullName) {
+      return res.status(400).json({ success: false, pesan: 'Nama lengkap wajib diisi' });
+    }
+    if (fullName.length > FULL_NAME_MAX_LENGTH) {
+      return res.status(400).json({ success: false, pesan: `Nama lengkap maksimal ${FULL_NAME_MAX_LENGTH} karakter` });
+    }
+
+    const user = await User.findByPk(req.user.id, PROFILE_QUERY);
+    if (!user) {
+      return res.status(404).json({ success: false, pesan: 'User tidak ditemukan' });
+    }
+
+    await user.update({ full_name: fullName });
+    return res.json({ success: true, pesan: 'Profil berhasil diperbarui', data: toProfileResponse(user) });
+  } catch (error) {
+    console.error('[updateProfile] Error:', error);
+    return res.status(500).json({ success: false, pesan: 'Gagal memperbarui profil' });
   }
 };
 

@@ -1,7 +1,7 @@
 /**
  * models/marketingKit.js
  *
- * Model untuk Marketing Kit — file dokumen (PDF, DOC, PPTX, dll) yang dapat diunduh oleh user.
+ * Model untuk Marketing Kit - file dokumen (PDF, DOC, PPTX, dll) yang dapat diunduh oleh user.
  * File disimpan di Cloudinary dengan resource_type 'raw'.
  *
  * ============================================================
@@ -35,7 +35,7 @@
  * PANDUAN MAINTENANCE
  * ============================================================
  * - file_type bersifat deskriptif bisnis (contoh: 'Brosur', 'Proposal'),
- *   bukan tipe teknis (pdf/docx) — itu bisa diambil dari ekstensi file_path.
+ *   bukan tipe teknis (pdf/docx) - itu bisa diambil dari ekstensi file_path.
  * - Jika Cloudinary diganti dengan provider lain (S3, GCS), ubah field
  *   cloudinary_public_id menjadi storage_key, dan sesuaikan controller.
  * - Saat menghapus marketing kit, pastikan file di Cloudinary juga dihapus
@@ -105,7 +105,7 @@ module.exports = (sequelize, DataTypes) => {
       /**
        * file_type - Kategori bisnis marketing kit.
        * Contoh: 'Flyer', 'Pitch Deck', 'Brochure', 'Technical Document', 'Others'
-       * BUKAN tipe teknis (pdf/docx) — itu bisa dilihat dari ekstensi file_path.
+       * BUKAN tipe teknis (pdf/docx) - itu bisa dilihat dari ekstensi file_path.
        */
       file_type: {
         type: DataTypes.STRING(20),

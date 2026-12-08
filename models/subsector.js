@@ -1,7 +1,7 @@
 /**
  * models/subSector.js
  *
- * Model untuk Sub Sektor — spesialisasi lebih dalam dari suatu Sektor.
+ * Model untuk Sub Sektor - spesialisasi lebih dalam dari suatu Sektor.
  * Sub sektor digunakan untuk mengklasifikasikan layanan secara lebih granular.
  *
  * ============================================================

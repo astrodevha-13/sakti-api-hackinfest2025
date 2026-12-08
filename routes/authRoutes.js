@@ -154,6 +154,17 @@ router.post('/forgot-password', loginRateLimit, ctrl.forgotPassword);
 router.get('/profile', authenticate, ctrl.getProfile);
 
 /**
+ * PUT /api/auth/profile
+ *
+ * Mengubah nama lengkap pengguna yang sedang login.
+ *
+ * @body {string} full_name - wajib, maksimal 100 karakter
+ * @returns {object} Profil terbaru (bentuk sama dengan GET /profile)
+ * @throws {400} Jika nama kosong atau terlalu panjang
+ */
+router.put('/profile', authenticate, ctrl.updateProfile);
+
+/**
  * PUT /api/auth/update-password
  *
  * Mengganti password pengguna sendiri.
